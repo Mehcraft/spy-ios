@@ -1,0 +1,19 @@
+workflows:
+  ios-workflow:
+    name: iOS Build
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        BUNDLE_ID: "io.qzz.mehrad.spy"
+    working_directory: ios
+    scripts:
+      - name: install pods
+        script: pod install
+      - name: build ipa
+        script: |
+          xcode-project build-ipa \
+            --workspace "Spy.xcworkspace" \
+            --scheme "Spy" \
+            --export-options-plist "$CM_BUILD_DIR/export_options.plist"
+    artifacts:
+      - build/ios/ipa/*.ipa
