@@ -23,3 +23,15 @@ let adaptiveUIStyle = true          // iOS 15+: auto dark/light from WebView bac
 let overrideStatusBar = false        // iOS 13-14 only
 let statusBarTheme = "dark"         // "dark" or "light" (used with overrideStatusBar)
 let pullToRefresh  = true           // pull-down to refresh
+
+/// Exact-host allowlist check. Substring matching would also accept
+/// look-alike hosts such as "spy.mehrad.qzz.io.evil.example".
+func isAllowedHost(_ host: String?) -> Bool {
+    guard let host = host?.lowercased() else { return false }
+    return (allowedOrigins + authOrigins).contains { $0.lowercased() == host }
+}
+
+/// Only https URLs on an exactly-allowlisted host may be loaded/navigated to.
+func isAllowedURL(_ url: URL) -> Bool {
+    return url.scheme?.lowercased() == "https" && isAllowedHost(url.host)
+}

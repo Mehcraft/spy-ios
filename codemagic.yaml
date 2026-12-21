@@ -5,7 +5,6 @@ workflows:
     environment:
       vars:
         BUNDLE_ID: "io.qzz.mehrad.spy"
-    working_directory: ios
     scripts:
       - name: install pods
         script: pod install
