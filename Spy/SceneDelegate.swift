@@ -16,7 +16,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // See if our app is being launched via universal link.
         // If so, store that link so we can navigate to it once our webView is initialized.
         for userActivity in connectionOptions.userActivities {
-            if let universalLink = userActivity.webpageURL {
+            if let universalLink = userActivity.webpageURL, isAllowedURL(universalLink) {
                 SceneDelegate.universalLinkToLaunch = universalLink;
                 break
             }
@@ -33,7 +33,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             var comps = URLComponents(url: schemeUrl, resolvingAgainstBaseURL: false)
             comps?.scheme = "https"
             
-            if let url = comps?.url {
+            if let url = comps?.url, isAllowedURL(url) {
                 SceneDelegate.universalLinkToLaunch = url;
             }
         }
@@ -46,9 +46,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             var comps = URLComponents(url: scheme, resolvingAgainstBaseURL: false)
             comps?.scheme = "https"
 
-            if let url = comps?.url {
+            if let url = comps?.url, isAllowedURL(url) {
                 // Handle it inside our web view in a SPA-friendly way.
-                Spy.webView.evaluateJavaScript("location.href = '\(url)'")
+                // JSON-encode the URL: raw interpolation would allow JS
+                // injection via a quote in the incoming URL.
+                Spy.webView.evaluateJavaScript("location.href = \(jsStringLiteral(url.absoluteString))")
             }
         }
     }
@@ -65,16 +67,17 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
 
+        guard isAllowedURL(universalLink) else { return }
         // Handle it inside our web view in a SPA-friendly way.
-        Spy.webView.evaluateJavaScript("location.href = '\(universalLink)'")
+        Spy.webView.evaluateJavaScript("location.href = \(jsStringLiteral(universalLink.absoluteString))")
     }
 
     // This function is called if our app is already loaded and the user activates the app via shortcut
     func windowScene(_ windowScene: UIWindowScene,
                      performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
-        if let shortcutUrl = URL.init(string: shortcutItem.type) {
-            Spy.webView.evaluateJavaScript("location.href = '\(shortcutUrl)'");
+        if let shortcutUrl = URL.init(string: shortcutItem.type), isAllowedURL(shortcutUrl) {
+            Spy.webView.evaluateJavaScript("location.href = \(jsStringLiteral(shortcutUrl.absoluteString))");
         }
     }
 

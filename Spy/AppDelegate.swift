@@ -18,9 +18,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
-        print("APNs device token: \(token)")
-        // Forward the token to the web app
-        checkViewAndEvaluate(event: "push-token", detail: "'\(token)'")
+        // Forward the token to the web app (JSON-encoded, never interpolated raw)
+        checkViewAndEvaluate(event: "push-token", detailJSON: jsStringLiteral(token))
     }
 
     func application(_ application: UIApplication,
