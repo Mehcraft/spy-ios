@@ -1,28 +1,29 @@
-# Spy (iOS)
+# Spy Game (iOS)
 
-A minimal iOS shell app that loads my web app, [spy.mehrad.qzz.io](https://spy.mehrad.qzz.io),
-in a `WKWebView` — essentially a PWA wrapper so the web app can be installed
-and used like a native app on iPhone/iPad.
+A minimal iOS shell app that loads **«بازی جاسوس» (Spy Game)**, the
+Spyfall-style party word game at [spy.mehrad.qzz.io](https://spy.mehrad.qzz.io),
+in a `WKWebView` — essentially a PWA wrapper so the game can be installed
+and used like a native app on iPhone/iPad. The game needs no account or
+login; players just open it and play on one device.
 
 Despite the name, this is **not** spyware and contains no tracking or
-surveillance code. It is a thin native wrapper around a website: all app
-logic lives in the web app itself. The native layer only provides things a
-plain website can't do well on iOS:
+surveillance code. It is a thin native wrapper around the game website:
+all game logic lives in the web app itself (which also caches itself for
+offline play via its own service worker). The native layer only provides
+things a plain website can't do well on iOS:
 
-- **Push notifications** via APNs. The device token and incoming push
-  payloads are forwarded to the web app as JavaScript `CustomEvent`s
-  (`push-token`, `push-notification`, `push-notification-click`), and the
-  web app can request/check notification permission through
-  `WKScriptMessageHandler`s.
 - **App-bound domain restriction**: navigation is limited to
   `spy.mehrad.qzz.io` (exact host match, `WKAppBoundDomains`); external
   links open in Safari / the relevant app.
-- Universal links and custom-scheme URLs that point at the app domain are
+- Universal links and custom-scheme URLs that point at the game domain are
   routed into the web view.
 - Pull-to-refresh, print support, file downloads, and native
   alert/confirm/prompt panels.
 - An `app-platform` cookie and a Safari-like User-Agent so the web app can
   detect it is running inside the iOS shell.
+
+The app does **not** use push notifications, camera, microphone, or
+location, and declares no usage descriptions or entitlements for them.
 
 See [PRIVACY.md](PRIVACY.md) for exactly what data flows between the shell
 and the web app.
@@ -37,8 +38,9 @@ pod install
 open Spy.xcworkspace
 ```
 
-Then build/run the `Spy` scheme as usual. The app loads
-`https://spy.mehrad.qzz.io` on launch (see `Spy/Settings.swift`).
+Then build/run the `Spy` scheme as usual (the home-screen display name is
+"Spy Game"). The app loads `https://spy.mehrad.qzz.io` on launch (see
+`Spy/Settings.swift`).
 
 ### Unsigned IPA via GitHub Actions
 

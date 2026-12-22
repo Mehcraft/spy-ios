@@ -1,20 +1,13 @@
 # Privacy
 
-Spy (iOS) is a `WKWebView` shell around the web app at
-`https://spy.mehrad.qzz.io`. The native shell has no analytics, no ads, and
-no third-party SDKs. This document describes the data flows between the
-shell, the device, and the web app so there are no surprises.
+Spy Game (iOS) is a `WKWebView` shell around «بازی جاسوس» (Spy Game), the
+party word game at `https://spy.mehrad.qzz.io`. The game has no accounts
+or login. The native shell has no analytics, no ads, and no third-party
+SDKs. This document describes the data flows between the shell, the
+device, and the web app so there are no surprises.
 
 ## What the shell sends to the web app
 
-- **APNs device token**: when iOS issues a push token, the shell forwards
-  it to the web app as a `push-token` JavaScript event, so the server can
-  send push notifications to this device.
-- **Push notification payloads**: when a push notification arrives (or is
-  tapped), its full payload (`userInfo`) is passed to the web app as a
-  `push-notification` / `push-notification-click` JavaScript event.
-- **Notification permission state**: when the web app asks, the shell
-  reports whether notifications are granted/denied/etc.
 - **User-Agent**: requests carry a Safari-like User-Agent that includes
   the device model (e.g. iPhone/iPad) and the iOS version, plus a
   `PWAShell` marker.
@@ -22,20 +15,14 @@ shell, the device, and the web app so there are no surprises.
   Store`, Secure, ~1 year expiry) is set for `spy.mehrad.qzz.io` so the web
   app knows it is running inside the iOS shell.
 
-## Permissions the web app may request
+That is all. In particular:
 
-The shell declares usage descriptions for, and the web app may trigger iOS
-permission prompts for:
-
-- **Camera** (`NSCameraUsageDescription`)
-- **Microphone** (`NSMicrophoneUsageDescription`)
-- **Location while in use** (`NSLocationWhenInUseUsageDescription`)
-- **Notifications** (alerts, badges, sounds)
-
-iOS asks the user before granting each of these; denying a permission
-simply means the corresponding web feature won't work. The shell itself
-does not access the camera, microphone, or location — only web content
-running in the web view can, after the user grants permission.
+- **No push notifications**: the shell does not register for remote
+  notifications, holds no APNs entitlement, and forwards no device token
+  or notification payload anywhere. The game does not use push.
+- **No camera, microphone, or location**: the shell declares no usage
+  descriptions or entitlements for them, so neither the shell nor web
+  content in the web view can trigger those permission prompts.
 
 ## Network and storage
 
@@ -44,7 +31,9 @@ running in the web view can, after the user grants permission.
   another app. App Transport Security defaults apply (no arbitrary-loads
   exception), so connections are HTTPS.
 - Cookies and web storage are kept in the web view's default website data
-  store, like in a browser, and persist between launches.
+  store, like in a browser, and persist between launches. The web app's
+  service worker caches the game (page, word list, fonts, icons) so it can
+  be played offline.
 - Whatever data the web app itself collects is governed by that service,
   not by this shell.
 
