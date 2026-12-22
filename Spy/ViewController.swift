@@ -4,12 +4,9 @@ import WebKit
 var webView: WKWebView! = nil
 
 class ViewController: UIViewController, WKNavigationDelegate, UIDocumentInteractionControllerDelegate {
-    enum LoadingMode {
-        case defaultCachePolicy
-        case forceCache
-    }
-
     var documentController: UIDocumentInteractionController?
+    // Destination of an in-progress WKDownload, opened once it finishes.
+    var pendingDownloadURL: URL?
     func documentInteractionControllerViewControllerForPreview(_ controller: UIDocumentInteractionController) -> UIViewController {
         return self
     }
@@ -21,7 +18,11 @@ class ViewController: UIViewController, WKNavigationDelegate, UIDocumentInteract
     var toolbarView: UIToolbar!
     
     var htmlIsLoaded = false;
-    private var loadingMode = LoadingMode.defaultCachePolicy
+    // Load-failure retries are capped (with backoff) instead of looping
+    // forever; after the cap the connection-problem view stays up and the
+    // user can pull-to-refresh or relaunch.
+    private var loadRetryCount = 0
+    private let maxLoadRetries = 5
     
     private var themeObservation: NSKeyValueObservation?
     var currentWebViewTheme: UIUserInterfaceStyle = .unspecified
@@ -82,14 +83,14 @@ class ViewController: UIViewController, WKNavigationDelegate, UIDocumentInteract
     }
 
     @objc func refreshWebView(_ sender: UIRefreshControl) {
+        loadRetryCount = 0
         Spy.webView?.reload()
         sender.endRefreshing()
     }
 
     func createToolbarView() -> UIToolbar{
-        let winScene = UIApplication.shared.connectedScenes.first
-        let windowScene = winScene as! UIWindowScene
-        var statusBarHeight = windowScene.statusBarManager?.statusBarFrame.height ?? 60
+        let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        var statusBarHeight = windowScene?.statusBarManager?.statusBarFrame.height ?? 60
         
         #if targetEnvironment(macCatalyst)
         if (statusBarHeight == 0){
@@ -129,26 +130,17 @@ class ViewController: UIViewController, WKNavigationDelegate, UIDocumentInteract
         webviewView.addSubview(toolbarView)
     }
     
-    @objc func loadRootUrl(cachePolicy: NSURLRequest.CachePolicy = .useProtocolCachePolicy) {
-        Spy.webView.load(URLRequest(url: SceneDelegate.universalLinkToLaunch ?? SceneDelegate.shortcutLinkToLaunch ?? rootUrl, cachePolicy: cachePolicy))
-    }
-    
-    func reloadWebview(
-        loadingMode: LoadingMode = LoadingMode.defaultCachePolicy
-    ) {
-        switch loadingMode {
-        case LoadingMode.defaultCachePolicy:
-            loadRootUrl(cachePolicy: .useProtocolCachePolicy);
-
-        case LoadingMode.forceCache:
-            loadRootUrl(cachePolicy: .useProtocolCachePolicy);
-        }
-
-        self.loadingMode = loadingMode
+    @objc func loadRootUrl() {
+        // Note: there is no real "force cache" offline mode for WKWebView
+        // page loads (the old forceCache case used the same
+        // useProtocolCachePolicy), so it was removed rather than faked.
+        // Offline play comes from the web app's own service worker cache.
+        Spy.webView.load(URLRequest(url: SceneDelegate.universalLinkToLaunch ?? SceneDelegate.shortcutLinkToLaunch ?? rootUrl, cachePolicy: .useProtocolCachePolicy))
     }
     
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!){
         htmlIsLoaded = true
+        loadRetryCount = 0
         
         self.setProgress(1.0, true)
         self.animateConnectionProblem(false)
@@ -173,20 +165,20 @@ class ViewController: UIViewController, WKNavigationDelegate, UIDocumentInteract
         webView.isHidden = true;
         loadingView.isHidden = false;
 
-        if loadingMode == LoadingMode.defaultCachePolicy {
-            DispatchQueue.main.async {
-                self.reloadWebview(loadingMode: LoadingMode.forceCache)
-            }
-        } else {
-            animateConnectionProblem(true);
-            setProgress(0.05, true);
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                self.setProgress(0.1, true);
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                    self.reloadWebview()
-                }
-            }
+        animateConnectionProblem(true);
+        setProgress(0.05, true);
+
+        guard loadRetryCount < maxLoadRetries else {
+            // Give up retrying automatically; pull-to-refresh or relaunch
+            // starts a fresh attempt.
+            return
+        }
+        loadRetryCount += 1
+        // Backoff: 3s, 6s, 9s, 12s, 15s.
+        let delay = Double(min(loadRetryCount * 3, 15))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            self.setProgress(0.1, true);
+            self.loadRootUrl()
         }
     }
     
@@ -229,7 +221,7 @@ class ViewController: UIViewController, WKNavigationDelegate, UIDocumentInteract
     }
         
     deinit {
-        Spy.webView.removeObserver(self, forKeyPath: #keyPath(WKWebView.estimatedProgress))
+        Spy.webView?.removeObserver(self, forKeyPath: #keyPath(WKWebView.estimatedProgress))
     }
 }
 
@@ -259,18 +251,6 @@ extension ViewController: WKScriptMessageHandler {
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == "print" {
             printView(webView: Spy.webView)
-        }
-        if message.name == "push-subscribe" {
-            handleSubscribeTouch(message: message)
-        }
-        if message.name == "push-permission-request" {
-            handlePushPermission()
-        }
-        if message.name == "push-permission-state" {
-            handlePushState()
-        }
-        if message.name == "push-token" {
-            handleAPNsToken()
         }
   }
 }

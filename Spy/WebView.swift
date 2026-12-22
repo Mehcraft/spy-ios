@@ -1,7 +1,20 @@
 import UIKit
 import WebKit
-import AuthenticationServices
 import SafariServices
+
+/// Returns `value` as a JSON string literal (including the surrounding
+/// double quotes), safe to embed in evaluateJavaScript source.
+/// Never interpolate raw strings into JavaScript: a quote or backslash
+/// in the value would break out of the string literal (JS injection).
+func jsStringLiteral(_ value: String) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: [value]),
+          let json = String(data: data, encoding: .utf8),
+          json.count >= 2 else {
+        return "\"\""
+    }
+    // Strip the surrounding [ ] added by encoding a one-element array.
+    return String(json.dropFirst().dropLast())
+}
 
 
 func createWebView(container: UIView, WKSMH: WKScriptMessageHandler, WKND: WKNavigationDelegate, NSO: NSObject, VC: ViewController) -> WKWebView{
@@ -10,17 +23,12 @@ func createWebView(container: UIView, WKSMH: WKScriptMessageHandler, WKND: WKNav
     let userContentController = WKUserContentController()
 
     userContentController.add(WKSMH, name: "print")
-    userContentController.add(WKSMH, name: "push-subscribe")
-    userContentController.add(WKSMH, name: "push-permission-request")
-    userContentController.add(WKSMH, name: "push-permission-state")
-    userContentController.add(WKSMH, name: "push-token")
 
     config.userContentController = userContentController
 
     config.limitsNavigationsToAppBoundDomains = true;
     config.allowsInlineMediaPlayback = true
     config.preferences.javaScriptCanOpenWindowsAutomatically = true
-    config.preferences.setValue(true, forKey: "standalone")
     
     let webView = WKWebView(frame: calcWebviewFrame(webviewView: container, toolbarView: nil), configuration: config)
     setCustomCookie(webView: webView)
@@ -50,39 +58,34 @@ func createWebView(container: UIView, WKSMH: WKScriptMessageHandler, WKND: WKNav
     return webView
 }
 
-func setAppStoreAsReferrer(contentController: WKUserContentController) {
-    let scriptSource = "document.referrer = `app-info://platform/ios-store`;"
-    let script = WKUserScript(source: scriptSource, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-    contentController.addUserScript(script);
-}
-
 func setCustomCookie(webView: WKWebView) {
-    let _platformCookie = HTTPCookie(properties: [
-        .domain: rootUrl.host!,
-        .path: "/",
-        .name: platformCookie.name,
-        .value: platformCookie.value,
-        .secure: "TRUE",
-        .expires: NSDate(timeIntervalSinceNow: 31556926)
-    ])!
+    guard let host = rootUrl.host,
+          let cookie = HTTPCookie(properties: [
+            .domain: host,
+            .path: "/",
+            .name: platformCookie.name,
+            .value: platformCookie.value,
+            .secure: "TRUE",
+            .expires: NSDate(timeIntervalSinceNow: 31556926)
+          ]) else {
+        return
+    }
 
-    webView.configuration.websiteDataStore.httpCookieStore.setCookie(_platformCookie)
-
+    webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
 }
 
 func calcWebviewFrame(webviewView: UIView, toolbarView: UIToolbar?) -> CGRect{
-    if ((toolbarView) != nil) {
-        return CGRect(x: 0, y: toolbarView!.frame.height, width: webviewView.frame.width, height: webviewView.frame.height - toolbarView!.frame.height)
+    if let toolbarView = toolbarView {
+        return CGRect(x: 0, y: toolbarView.frame.height, width: webviewView.frame.width, height: webviewView.frame.height - toolbarView.frame.height)
     }
     else {
-        let winScene = UIApplication.shared.connectedScenes.first
-        let windowScene = winScene as! UIWindowScene
-        var statusBarHeight = windowScene.statusBarManager?.statusBarFrame.height ?? 0
+        let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        var statusBarHeight = windowScene?.statusBarManager?.statusBarFrame.height ?? 0
 
         switch displayMode {
         case "fullscreen":
             #if targetEnvironment(macCatalyst)
-                if let titlebar = windowScene.titlebar {
+                if let titlebar = windowScene?.titlebar {
                     titlebar.titleVisibility = .hidden
                     titlebar.toolbar = nil
                 }
@@ -138,18 +141,7 @@ extension ViewController: WKUIDelegate, WKDownloadDelegate {
                     }
                     return
                 }
-                if (navigationAction.navigationType == .other &&
-                    navigationAction.value(forKey: "syntheticClickType") as! Int == 0 &&
-                    (navigationAction.targetFrame != nil) &&
-                    // no error here, fake warning
-                    (navigationAction.sourceFrame != nil)
-                ) {
-                    decisionHandler(.allow)
-                    return
-                }
-                else {
-                    decisionHandler(.cancel)
-                }
+                decisionHandler(.cancel)
 
 
                 if ["http", "https"].contains(requestUrl.scheme?.lowercased() ?? "") {
@@ -174,9 +166,6 @@ extension ViewController: WKUIDelegate, WKDownloadDelegate {
                         // not tested
                         downloadAndOpenFile(url: requestUrl.absoluteURL)
                     }
-                    // if (requestUrl.absoluteString.contains("base64")){
-                    //     downloadAndOpenBase64File(base64String: requestUrl.absoluteString)
-                    // }
                 }
             }
         }
@@ -279,15 +268,14 @@ extension ViewController: WKUIDelegate, WKDownloadDelegate {
             title: "OK",
             style: .default,
             handler: { _ in
-                // Call completionHandler with Alert input
-                if let input = alert.textFields?.first?.text {
-                    completionHandler(input)
-                }
+                // Always call completionHandler, even for empty input,
+                // otherwise the JavaScript prompt() call hangs forever.
+                completionHandler(alert.textFields?.first?.text ?? "")
             }
         )
 
         alert.addTextField { textField in
-            textField.placeholder = defaultText
+            textField.text = defaultText
         }
         alert.addAction(cancelAction)
         alert.addAction(okAction)
@@ -297,18 +285,30 @@ extension ViewController: WKUIDelegate, WKDownloadDelegate {
     }
 
     func downloadAndOpenFile(url: URL){
+        // Local files can be previewed directly; nothing to download.
+        if url.isFileURL {
+            openFile(url: url)
+            return
+        }
 
-        let destinationFileUrl = url
-        let sessionConfig = URLSessionConfiguration.default
-        let session = URLSession(configuration: sessionConfig)
-        let request = URLRequest(url:url)
-        let task = session.downloadTask(with: request) { (tempLocalUrl, response, error) in
+        // Download into Documents under the file's own name. (Previously the
+        // destination was the source URL itself, so the copy always failed.)
+        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let fileName = url.lastPathComponent.isEmpty ? "download" : url.lastPathComponent
+        let destinationFileUrl = documentsPath.appendingPathComponent(fileName)
+
+        let task = URLSession.shared.downloadTask(with: URLRequest(url: url)) { (tempLocalUrl, response, error) in
             if let tempLocalUrl = tempLocalUrl, error == nil {
                 if let statusCode = (response as? HTTPURLResponse)?.statusCode {
                     print("Successfully download. Status code: \(statusCode)")
                 }
                 do {
+                    if FileManager.default.fileExists(atPath: destinationFileUrl.path) {
+                        try FileManager.default.removeItem(at: destinationFileUrl)
+                    }
                     try FileManager.default.copyItem(at: tempLocalUrl, to: destinationFileUrl)
+                    // Open only after the download has finished and the
+                    // file is in place.
                     self.openFile(url: destinationFileUrl)
                 } catch (let writeError) {
                     print("Error creating a file \(destinationFileUrl) : \(writeError)")
@@ -320,36 +320,12 @@ extension ViewController: WKUIDelegate, WKDownloadDelegate {
         task.resume()
     }
 
-    // func downloadAndOpenBase64File(base64String: String) {
-    //     // Split the base64 string to extract the data and the file extension
-    //     let components = base64String.components(separatedBy: ";base64,")
-
-    //     // Make sure the base64 string has the correct format
-    //     guard components.count == 2, let format = components.first?.split(separator: "/").last else {
-    //         print("Invalid base64 string format")
-    //         return
-    //     }
-
-    //     // Remove the data type prefix to get the base64 data
-    //     let dataString = components.last!
-
-    //     if let imageData = Data(base64Encoded: dataString) {
-    //         let documentsUrl: URL  =  FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-    //         let destinationFileUrl = documentsUrl.appendingPathComponent("image.\(format)")
-
-    //         do {
-    //             try imageData.write(to: destinationFileUrl)
-    //             self.openFile(url: destinationFileUrl)
-    //         } catch {
-    //             print("Error writing image to file url: \(destinationFileUrl): \(error)")
-    //         }
-    //     }
-    // }
-
     func openFile(url: URL) {
-        self.documentController = UIDocumentInteractionController(url: url)
-        self.documentController?.delegate = self
-        self.documentController?.presentPreview(animated: true)
+        DispatchQueue.main.async {
+            self.documentController = UIDocumentInteractionController(url: url)
+            self.documentController?.delegate = self
+            self.documentController?.presentPreview(animated: true)
+        }
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -368,7 +344,21 @@ extension ViewController: WKUIDelegate, WKDownloadDelegate {
             try? FileManager.default.removeItem(at: fileURL)
         }
 
-        self.openFile(url: fileURL)
+        // Remember the destination and open it in downloadDidFinish —
+        // the file does not exist yet at this point.
+        self.pendingDownloadURL = fileURL
         completionHandler(fileURL)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        if let fileURL = self.pendingDownloadURL {
+            self.pendingDownloadURL = nil
+            openFile(url: fileURL)
+        }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        self.pendingDownloadURL = nil
+        print("Download failed: \(error.localizedDescription)")
     }
 }

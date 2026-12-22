@@ -50,7 +50,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 // Handle it inside our web view in a SPA-friendly way.
                 // JSON-encode the URL: raw interpolation would allow JS
                 // injection via a quote in the incoming URL.
-                Spy.webView.evaluateJavaScript("location.href = \(jsStringLiteral(url.absoluteString))")
+                Spy.webView?.evaluateJavaScript("location.href = \(jsStringLiteral(url.absoluteString))")
             }
         }
     }
@@ -69,7 +69,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         guard isAllowedURL(universalLink) else { return }
         // Handle it inside our web view in a SPA-friendly way.
-        Spy.webView.evaluateJavaScript("location.href = \(jsStringLiteral(universalLink.absoluteString))")
+        Spy.webView?.evaluateJavaScript("location.href = \(jsStringLiteral(universalLink.absoluteString))")
     }
 
     // This function is called if our app is already loaded and the user activates the app via shortcut
@@ -77,7 +77,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                      performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
         if let shortcutUrl = URL.init(string: shortcutItem.type), isAllowedURL(shortcutUrl) {
-            Spy.webView.evaluateJavaScript("location.href = \(jsStringLiteral(shortcutUrl.absoluteString))");
+            Spy.webView?.evaluateJavaScript("location.href = \(jsStringLiteral(shortcutUrl.absoluteString))");
+            completionHandler(true)
+        } else {
+            completionHandler(false)
         }
     }
 
